@@ -5,10 +5,15 @@ from vector_store import store_chunks
 from pydantic import BaseModel
 from rag import ask_question
 from fastapi.middleware.cors import CORSMiddleware
+import os
+frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173")
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        frontend_url
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
