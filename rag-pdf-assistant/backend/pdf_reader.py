@@ -1,13 +1,16 @@
+from pypdf import PdfReader
 from io import BytesIO
 
-from pypdf import PdfReader
+def extract_text_from_pdf(file_content):
 
+    pdf = PdfReader(BytesIO(file_content))
 
-def extract_pdf_text(contents: bytes) -> str:
-    try:
-        reader = PdfReader(BytesIO(contents))
-        pages = [page.extract_text() or "" for page in reader.pages]
-    except Exception as error:
-        raise ValueError("The uploaded file could not be read as a PDF.") from error
+    extracted_text = ""
 
-    return "\n\n".join(page.strip() for page in pages if page.strip())
+    for page in pdf.pages:
+        text = page.extract_text()
+
+        if text:
+            extracted_text += text + "\n"
+
+    return extracted_text

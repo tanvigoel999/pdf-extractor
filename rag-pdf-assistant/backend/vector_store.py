@@ -1,41 +1,47 @@
-import faiss
-import numpy as np
+import chromadb
+
+# Create persistent database
+client = chromadb.PersistentClient(
+    path="./chroma_db"
+)
+
+# Create or get collection
+collection = client.get_or_create_collection(
+    name="pdf_documents"
+)
 
 
-class VectorStore:
-    def __init__(self) -> None:
-        self._index: faiss.IndexFlatIP | None = None
-        self._chunks: list[str] = []
-        self._sources: list[str] = []
+# Store chunks in vector database
+def store_chunks(chunks, filename):
 
-    @property
-    def document_count(self) -> int:
-        return len(self._chunks)
+    ids = [
+        f"{filename}_{i}"
+        for i in range(len(chunks))
+    ]
 
-    def add(self, source: str, chunks: list[str], vectors: np.ndarray) -> None:
-        if not chunks or vectors.ndim != 2 or vectors.shape[0] != len(chunks):
-            raise ValueError("Each chunk must have one embedding vector.")
+    metadatas = [
+        {"source": filename, "chunk_number": i}
+        for i in range(len(chunks))
+    ]
 
-        if self._index is None:
-            self._index = faiss.IndexFlatIP(vectors.shape[1])
-        elif self._index.d != vectors.shape[1]:
-            raise ValueError("Embedding dimensions do not match the existing index.")
+    collection.upsert(
+        ids=ids,
+        documents=chunks,
+        metadatas=metadatas
+    )
 
-        self._index.add(vectors)
-        self._chunks.extend(chunks)
-        self._sources.extend([source] * len(chunks))
+    return len(chunks)
 
-    def search(self, vector: np.ndarray, limit: int = 4) -> list[dict[str, str | float]]:
-        if self._index is None or self._index.ntotal == 0:
-            return []
 
-        scores, indices = self._index.search(vector, min(limit, self._index.ntotal))
-        return [
-            {
-                "text": self._chunks[index],
-                "source": self._sources[index],
-                "score": float(score),
-            }
-            for score, index in zip(scores[0], indices[0])
-            if index >= 0
-        ]
+# Search relevant chunks
+def search_chunks(question, results=3):
+
+    if collection.count() == 0:
+        return {"documents": [[]]}
+
+    response = collection.query(
+        query_texts=[question],
+        n_results=results
+    )
+
+    return response

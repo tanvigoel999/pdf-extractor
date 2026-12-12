@@ -1,56 +1,70 @@
+
 import os
+from dotenv import load_dotenv
+from openai import OpenAI
 
-from embeddings import EmbeddingService
-from vector_store import VectorStore
+from vector_store import search_chunks
+
+load_dotenv()
+
+api_key = os.getenv("OPENAI_API_KEY")
+is_openrouter = bool(api_key and api_key.startswith("sk-or-"))
+client = OpenAI(
+    api_key=api_key,
+    base_url=os.getenv("OPENAI_BASE_URL")
+    or ("https://openrouter.ai/api/v1" if is_openrouter else None),
+)
+
+MODEL_NAME = os.getenv(
+    "OPENAI_MODEL",
+    "openai/gpt-4o-mini" if is_openrouter else "gpt-4o-mini",
+)
 
 
-class RAGPipeline:
-    def __init__(self) -> None:
-        self._embeddings: EmbeddingService | None = None
-        self._store = VectorStore()
+def ask_question(question):
 
-    @property
-    def has_documents(self) -> bool:
-        return self._store.document_count > 0
+    # Step 1: Retrieve relevant chunks
+    results = search_chunks(question, results=3)
 
-    def add_document(self, source: str, chunks: list[str]) -> None:
-        self._store.add(source, chunks, self._get_embeddings().encode(chunks))
+    documents = results["documents"][0]
 
-    def answer(self, question: str) -> dict[str, object]:
-        matches = self._store.search(self._get_embeddings().encode([question]), limit=4)
-        if not matches:
-            return {"answer": "I could not find a relevant passage in the uploaded PDFs.", "sources": []}
+    if not documents:
+        return "No relevant information found."
 
-        answer = self._generate_answer(question, matches)
-        return {"answer": answer, "sources": matches}
+    # Step 2: Combine retrieved chunks
+    context = "\n\n".join(documents)
 
-    def _get_embeddings(self) -> EmbeddingService:
-        if self._embeddings is None:
-            self._embeddings = EmbeddingService()
-        return self._embeddings
+    # Step 3: Prepare prompt
+    prompt = f"""
+    You are a helpful PDF assistant.
 
-    @staticmethod
-    def _generate_answer(question: str, matches: list[dict[str, str | float]]) -> str:
-        api_key = os.getenv("OPENAI_API_KEY")
-        if not api_key:
-            excerpts = "\n\n".join(
-                f"[{match['source']}] {match['text']}" for match in matches
-            )
-            return f"Relevant passages from your documents:\n\n{excerpts}"
+    Answer using ONLY the context below.
 
-        from openai import OpenAI
+    If the answer is not available,
+    say: I could not find this information in the PDF.
 
-        context = "\n\n".join(
-            f"Source: {match['source']}\n{match['text']}" for match in matches
-        )
-        response = OpenAI(api_key=api_key).chat.completions.create(
-            model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-            messages=[
-                {
-                    "role": "system",
-                    "content": "Answer using only the supplied document excerpts. Cite sources by filename. If the excerpts do not contain the answer, say so.",
-                },
-                {"role": "user", "content": f"Question: {question}\n\nExcerpts:\n{context}"},
-            ],
-        )
-        return response.choices[0].message.content or "No answer was returned."
+    Context:
+    {context}
+
+    Question:
+    {question}
+    """
+
+    # Step 4: Call OpenAI API
+    response = client.chat.completions.create(
+        model=MODEL_NAME,
+        messages=[
+            {
+                "role": "system",
+                "content": "Answer questions accurately using the supplied context."
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ],
+        temperature=0.2
+    )
+
+    # Step 5: Return answer
+    return response.choices[0].message.content

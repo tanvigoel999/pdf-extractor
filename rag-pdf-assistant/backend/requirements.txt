@@ -6,3 +6,4 @@ pypdf>=5.0
 sentence-transformers>=3.0
 faiss-cpu>=1.8
 openai>=1.40
+chromadb>=0.5
